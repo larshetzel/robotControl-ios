@@ -300,6 +300,19 @@ final class RobotStore: ObservableObject {
         showBanner("Errors cleared")
     }
 
+    func selectRobotOnMac(_ id: RobotID) {
+        guard !demoMode else { return }
+        if id == .fr3Dual || id == .myCobot {
+            let station = (id == .fr3Dual) ? "fairino_dual" : "mycobot_320"
+            Task {
+                await post(to: id, path: "station/select", body: ["station": station])
+                await refreshAll()
+            }
+        } else {
+            Task { await refreshAll() }
+        }
+    }
+
     func toggleSimConnection(_ id: RobotID) {
         let currentlyConnected = states[id]?.isConnected ?? false
         if demoMode {

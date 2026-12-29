@@ -23,6 +23,7 @@ struct MuJoCoHeroSimView: View {
             ZStack(alignment: .topLeading) {
                 if isMacConnected && preferMacWebGL {
                     MacWebSimView(robot: robot, path: "/show")
+                        .id("mac-\(robot.rawValue)")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     SceneKitRobotView(
@@ -30,6 +31,7 @@ struct MuJoCoHeroSimView: View {
                         jointsDeg: snapshot.joints,
                         isPlayingOrMoving: snapshot.isJogging || snapshot.isPlaying || snapshot.isVLARunning
                     )
+                    .id("local3d-\(robot.rawValue)")
                 }
 
                 // Minimal floating HUD overlay
@@ -186,15 +188,24 @@ private struct SceneKitRobotView: UIViewRepresentable {
     }
 
     private func setupEnvironment(in scene: SCNScene) {
-        // Camera
+        // Camera framed specifically per robot
         let camNode = SCNNode()
         camNode.name = "mainCamera"
         camNode.camera = SCNCamera()
         camNode.camera?.fieldOfView = 42
         camNode.camera?.zNear = 0.05
         camNode.camera?.zFar = 30
-        camNode.position = SCNVector3(0.0, 0.72, 1.38)
-        camNode.look(at: SCNVector3(0, 0.28, 0))
+        switch robot {
+        case .fr3Dual:
+            camNode.position = SCNVector3(0.0, 0.72, 1.42)
+            camNode.look(at: SCNVector3(0, 0.28, 0))
+        case .myCobot:
+            camNode.position = SCNVector3(0.28, 0.56, 0.98)
+            camNode.look(at: SCNVector3(0, 0.24, 0))
+        case .so101:
+            camNode.position = SCNVector3(-0.24, 0.48, 0.86)
+            camNode.look(at: SCNVector3(0, 0.20, 0))
+        }
         scene.rootNode.addChildNode(camNode)
 
         // Key light

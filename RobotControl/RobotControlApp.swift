@@ -107,7 +107,10 @@ private struct SingleScreenWorkspace: View {
             .presentationDragIndicator(.visible)
             .presentationBackground(Color.black)
         }
-        .onChange(of: selectedRobot) { _, _ in store.stopJog() }
+        .onChange(of: selectedRobot) { _, newRobot in
+            store.stopJog()
+            store.selectRobotOnMac(newRobot)
+        }
         .onChange(of: dockMode) { _, _ in store.stopJog() }
     }
 
