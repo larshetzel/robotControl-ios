@@ -16,6 +16,7 @@
 		A10000072D00000000000001 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000072D00000000000001 /* SettingsView.swift */; };
 		A10000082D00000000000001 /* SimIKView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000092D00000000000001 /* SimIKView.swift */; };
 		A10000092D00000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000102D00000000000001 /* Assets.xcassets */; };
+		A10000102D00000000000001 /* FeatureViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000112D00000000000001 /* FeatureViews.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -30,6 +31,7 @@
 		B10000082D00000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B10000092D00000000000001 /* SimIKView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimIKView.swift; sourceTree = "<group>"; };
 		B10000102D00000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B10000112D00000000000001 /* FeatureViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeatureViews.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -63,6 +65,7 @@
 				B10000062D00000000000001 /* RobotDetailView.swift */,
 				B10000072D00000000000001 /* SettingsView.swift */,
 				B10000092D00000000000001 /* SimIKView.swift */,
+				B10000112D00000000000001 /* FeatureViews.swift */,
 				B10000102D00000000000001 /* Assets.xcassets */,
 				B10000082D00000000000001 /* Info.plist */,
 			);
@@ -149,6 +152,7 @@
 				A10000062D00000000000001 /* RobotDetailView.swift in Sources */,
 				A10000072D00000000000001 /* SettingsView.swift in Sources */,
 				A10000082D00000000000001 /* SimIKView.swift in Sources */,
+				A10000102D00000000000001 /* FeatureViews.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

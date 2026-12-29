@@ -4,22 +4,63 @@ import SwiftUI
 @MainActor
 final class RobotStore: ObservableObject {
     @AppStorage("robotControl.demoMode") var demoMode: Bool = true
-    @AppStorage("robotControl.macHost") var macHost: String = "192.168.178.20"
+    @AppStorage("robotControl.macHost") var macHost: String = "192.168.178.88"
     @AppStorage("robotControl.fairinoPort") var fairinoPort: Int = 8010
     @AppStorage("robotControl.lerobotPort") var lerobotPort: Int = 8000
 
     @Published var states: [RobotID: RobotStateSnapshot] = [
-        .fr3Dual: RobotStateSnapshot(joints: [0, -25, 65, -40, 85, 0], homePose: [0, -25, 65, -40, 85, 0]),
-        .myCobot: RobotStateSnapshot(joints: [10, -20, 45, -25, 0, 15], homePose: [0, 0, 0, 0, 0, 0]),
-        .so101: RobotStateSnapshot(joints: [0, -35, 70, -20, 0, 20], homePose: [0, -35, 70, -20, 0, 20]),
+        .fr3Dual: RobotStateSnapshot(
+            joints: [0, -25, 65, -40, 85, 0],
+            homePose: [0, -25, 65, -40, 85, 0],
+            tipXYZ: [380, 0, 290],
+            dexterity: 0.81
+        ),
+        .myCobot: RobotStateSnapshot(
+            joints: [10, -20, 45, -25, 0, 15],
+            homePose: [0, 0, 0, 0, 0, 0],
+            tipXYZ: [215, 38, 175],
+            dexterity: 0.68
+        ),
+        .so101: RobotStateSnapshot(
+            joints: [0, -35, 70, -20, 0, 20],
+            homePose: [0, -35, 70, -20, 0, 20],
+            tipXYZ: [190, 0, 140],
+            dexterity: 0.74
+        ),
+    ]
+
+    @Published var recordings: [RobotID: [SavedRecording]] = [
+        .fr3Dual: [
+            SavedRecording(id: "demo-fr3-wave", name: "Dual Wave", durationSec: 4.2, sampleCount: 126, frames: [[0, -20, 55, -35, 80, 0], [18, -32, 70, -25, 72, 20], [-18, -22, 60, -40, 88, 0]]),
+        ],
+        .myCobot: [
+            SavedRecording(id: "demo-mc-pick", name: "Table Pick", durationSec: 5.0, sampleCount: 150, frames: [[0, 0, 0, 0, 0, 0], [15, -38, 52, -14, 0, 45], [15, -18, 25, -10, 0, 10]]),
+        ],
+        .so101: [
+            SavedRecording(id: "demo-so-cube", name: "Cube Transfer", durationSec: 3.8, sampleCount: 114, frames: [[0, -35, 70, -20, 0, 20], [28, -50, 80, -15, 0, 65], [-28, -42, 65, -25, 0, 15]]),
+        ],
     ]
 
     @Published var jogSpeedDegPerSec: Double = 12.0
+    @Published var playbackSpeed: Double = 1.0
+    @Published var playbackLoop: Bool = false
+    @Published var selectedTeleopSource: [RobotID: TeleopSource] = [
+        .fr3Dual: .quest,
+        .myCobot: .quest,
+        .so101: .leader,
+    ]
+    @Published var vlaBackend: VLABackend = .roboticsPlugin
+    @Published var vlaDryRun: Bool = true
+    @Published var vlaPrompt: String = "Stack all 3 cubes"
     @Published var lastActionBanner: String? = nil
 
     private var pollTimer: Timer?
     private var jogTimer: Timer?
+    private var recordTimer: Timer?
+    private var playTimer: Timer?
     private var activeJog: (robot: RobotID, jointIndex: Int, direction: Double)? = nil
+    private var recordBuffer: [[Double]] = []
+    private var recordingRobot: RobotID? = nil
     private let session: URLSession
 
     init() {
@@ -31,7 +72,7 @@ final class RobotStore: ObservableObject {
     }
 
     var overallStatusText: String {
-        if demoMode { return "DEMO MODE" }
+        if demoMode { return "DEMO" }
         let onlineCount = RobotID.allCases.filter { states[$0]?.status == .connected }.count
         return "\(onlineCount)/3 ONLINE"
     }
@@ -41,6 +82,11 @@ final class RobotStore: ObservableObject {
         let onlineCount = RobotID.allCases.filter { states[$0]?.status == .connected }.count
         if onlineCount == RobotID.allCases.count { return AppTheme.ok }
         return onlineCount > 0 ? AppTheme.warn : Color(white: 0.45)
+    }
+
+    func cameraURL(for id: RobotID) -> URL? {
+        guard !demoMode, let base = baseURL(for: id) else { return nil }
+        return base.appendingPathComponent("camera")
     }
 
     func startPolling() {
@@ -59,14 +105,10 @@ final class RobotStore: ObservableObject {
                 var snap = states[id] ?? RobotStateSnapshot()
                 snap.status = snap.isConnected ? .demo : .disconnected
                 snap.rateHz = snap.isConnected ? 60.0 : 0.0
-                if snap.isConnected && !snap.isJogging && snap.modeText == "Stopped" {
-                    snap.modeText = "Ready"
-                }
                 states[id] = snap
             }
             return
         }
-
         await fetchFairinoState()
         await fetchLeRobotState()
     }
@@ -92,33 +134,20 @@ final class RobotStore: ObservableObject {
             let mode = (json["mode"] as? String) ?? "Ready"
             let hz = (json["loop_hz"] as? Double) ?? (json["hz"] as? Double) ?? 60.0
 
-            // FR3 Dual-Arm
-            var fr3Snap = states[.fr3Dual] ?? RobotStateSnapshot()
-            fr3Snap.status = .connected
-            fr3Snap.modeText = mode
-            fr3Snap.rateHz = hz
-            if let arms = json["arms"] as? [String: Any],
-               let left = arms["fr3_left"] as? [String: Any] {
-                fr3Snap.isConnected = (left["connected"] as? Bool) ?? fr3Snap.isConnected
-                if let q = left["joints"] as? [Double], q.count >= 6 {
-                    fr3Snap.joints = Array(q.prefix(6))
+            for (id, key) in [(RobotID.fr3Dual, "fr3_left"), (RobotID.myCobot, "mycobot")] {
+                var snap = states[id] ?? RobotStateSnapshot()
+                snap.status = .connected
+                snap.modeText = mode
+                snap.rateHz = hz
+                if let arms = json["arms"] as? [String: Any],
+                   let arm = arms[key] as? [String: Any] {
+                    snap.isConnected = (arm["connected"] as? Bool) ?? snap.isConnected
+                    if let q = arm["joints"] as? [Double], q.count >= 6 {
+                        snap.joints = Array(q.prefix(6))
+                    }
                 }
+                states[id] = snap
             }
-            states[.fr3Dual] = fr3Snap
-
-            // myCobot 320 Pi
-            var mcSnap = states[.myCobot] ?? RobotStateSnapshot()
-            mcSnap.status = .connected
-            mcSnap.modeText = mode
-            mcSnap.rateHz = hz
-            if let arms = json["arms"] as? [String: Any],
-               let mc = arms["mycobot"] as? [String: Any] {
-                mcSnap.isConnected = (mc["connected"] as? Bool) ?? mcSnap.isConnected
-                if let q = mc["joints"] as? [Double], q.count >= 6 {
-                    mcSnap.joints = Array(q.prefix(6))
-                }
-            }
-            states[.myCobot] = mcSnap
         } catch {
             markOffline(.fr3Dual)
             markOffline(.myCobot)
@@ -159,21 +188,25 @@ final class RobotStore: ObservableObject {
         states[id] = snap
     }
 
-    // MARK: - Actions
+    // MARK: - Safety & Motion
 
     func stopAll() {
         stopJog()
+        stopPlayback()
         if demoMode {
             for id in RobotID.allCases {
                 var snap = states[id] ?? RobotStateSnapshot()
                 snap.isJogging = false
+                snap.isTeleopRunning = false
+                snap.isVLARunning = false
+                snap.isPlaying = false
+                snap.vlaStatus = "Stopped"
                 snap.modeText = "STOPPED"
                 states[id] = snap
             }
-            showBanner("STOP ALL sent (Demo)")
+            showBanner("STOP ALL executed")
             return
         }
-
         Task {
             await post(to: .fr3Dual, path: "stop", body: [:])
             await post(to: .so101, path: "stop", body: [:])
@@ -184,37 +217,60 @@ final class RobotStore: ObservableObject {
 
     func stopRobot(_ id: RobotID) {
         stopJog()
-        if demoMode {
-            var snap = states[id] ?? RobotStateSnapshot()
-            snap.isJogging = false
-            snap.modeText = "STOPPED"
-            states[id] = snap
-            showBanner("\(id.name) stopped")
-            return
+        stopPlayback()
+        var snap = states[id] ?? RobotStateSnapshot()
+        snap.isTeleopRunning = false
+        snap.isVLARunning = false
+        snap.isPlaying = false
+        snap.modeText = "STOPPED"
+        states[id] = snap
+        if !demoMode {
+            Task {
+                await post(to: id, path: "stop", body: [:])
+                await refreshAll()
+            }
         }
-        Task {
-            await post(to: id, path: "stop", body: [:])
-            await refreshAll()
-        }
+        showBanner("\(id.shortName) stopped")
     }
 
     func goHome(_ id: RobotID) {
         stopJog()
         if demoMode {
             var snap = states[id] ?? RobotStateSnapshot()
-            withAnimation(.easeInOut(duration: 0.35)) {
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
                 snap.joints = snap.homePose
                 snap.modeText = "Homed"
             }
             states[id] = snap
-            showBanner("\(id.name) homed (Demo)")
+            showBanner("\(id.shortName) homed")
             return
         }
         Task {
             await post(to: id, path: "home", body: [:])
-            showBanner("\(id.name) moving Home")
+            showBanner("\(id.shortName) moving Home")
             await refreshAll()
         }
+    }
+
+    func teachHome(_ id: RobotID) {
+        var snap = states[id] ?? RobotStateSnapshot()
+        snap.homePose = snap.joints
+        states[id] = snap
+        if !demoMode {
+            Task { await post(to: id, path: "home/set", body: [:]) }
+        }
+        showBanner("Current pose saved as Home")
+    }
+
+    func resetErrors(_ id: RobotID) {
+        var snap = states[id] ?? RobotStateSnapshot()
+        snap.lastError = nil
+        snap.modeText = "Ready"
+        states[id] = snap
+        if !demoMode {
+            Task { await post(to: id, path: "reset_error", body: [:]) }
+        }
+        showBanner("Errors cleared")
     }
 
     func toggleSimConnection(_ id: RobotID) {
@@ -253,6 +309,20 @@ final class RobotStore: ObservableObject {
             }
             await refreshAll()
         }
+    }
+
+    // MARK: - Jog & Hand Guiding
+
+    func toggleHandGuiding(_ id: RobotID) {
+        var snap = states[id] ?? RobotStateSnapshot()
+        snap.isHandGuiding.toggle()
+        snap.modeText = snap.isHandGuiding ? "Drag-Teach / Free" : "Ready"
+        states[id] = snap
+        if !demoMode {
+            let path = snap.isHandGuiding ? "torque/off" : "torque/on"
+            Task { await post(to: id, path: path, body: [:]) }
+        }
+        showBanner(snap.isHandGuiding ? "Holding torque released" : "Pose locked")
     }
 
     func startJog(robot: RobotID, jointIndex: Int, direction: Double) {
@@ -295,13 +365,10 @@ final class RobotStore: ObservableObject {
         let delta = current.direction * jogSpeedDegPerSec * 0.05
         var snap = states[current.robot] ?? RobotStateSnapshot()
         guard current.jointIndex < snap.joints.count else { return }
+        snap.joints[current.jointIndex] = min(175, max(-175, snap.joints[current.jointIndex] + delta))
+        states[current.robot] = snap
 
-        if demoMode {
-            snap.joints[current.jointIndex] = min(175, max(-175, snap.joints[current.jointIndex] + delta))
-            states[current.robot] = snap
-        } else {
-            snap.joints[current.jointIndex] = min(175, max(-175, snap.joints[current.jointIndex] + delta))
-            states[current.robot] = snap
+        if !demoMode {
             Task {
                 await post(to: current.robot, path: "jog/move", body: [
                     "joint": current.jointIndex,
@@ -310,6 +377,180 @@ final class RobotStore: ObservableObject {
                 ])
             }
         }
+    }
+
+    // MARK: - Teleop
+
+    func toggleTeleop(_ id: RobotID) {
+        var snap = states[id] ?? RobotStateSnapshot()
+        snap.isTeleopRunning.toggle()
+        let src = selectedTeleopSource[id] ?? .quest
+        snap.modeText = snap.isTeleopRunning ? "Teleop: \(src.title)" : "Ready"
+        states[id] = snap
+        if !demoMode {
+            let path = snap.isTeleopRunning ? "start" : "stop"
+            Task { await post(to: id, path: path, body: ["source": src.rawValue]) }
+        }
+        showBanner(snap.isTeleopRunning ? "Teleop started" : "Teleop stopped")
+    }
+
+    // MARK: - Record & Replay
+
+    func startRecording(_ id: RobotID) {
+        recordingRobot = id
+        recordBuffer = []
+        var snap = states[id] ?? RobotStateSnapshot()
+        snap.isRecording = true
+        snap.modeText = "Recording…"
+        states[id] = snap
+
+        if !demoMode {
+            Task { await post(to: id, path: "record/start", body: [:]) }
+        }
+
+        recordTimer?.invalidate()
+        recordTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, let r = self.recordingRobot, let q = self.states[r]?.joints else { return }
+                self.recordBuffer.append(q)
+            }
+        }
+    }
+
+    func stopAndSaveRecording(_ id: RobotID, name: String) {
+        recordTimer?.invalidate()
+        recordTimer = nil
+        recordingRobot = nil
+        var snap = states[id] ?? RobotStateSnapshot()
+        snap.isRecording = false
+        snap.modeText = "Ready"
+        states[id] = snap
+
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "Motion \( (recordings[id]?.count ?? 0) + 1 )"
+            : name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let frames = recordBuffer.isEmpty ? [snap.joints] : recordBuffer
+        let rec = SavedRecording(
+            id: UUID().uuidString,
+            name: cleanName,
+            durationSec: max(0.5, Double(frames.count) * 0.1),
+            sampleCount: frames.count * 3,
+            frames: frames
+        )
+        recordings[id, default: []].insert(rec, at: 0)
+        recordBuffer = []
+
+        if !demoMode {
+            Task { await post(to: id, path: "record/stop", body: ["name": cleanName]) }
+        }
+        showBanner("Saved '\(cleanName)'")
+    }
+
+    func discardRecording(_ id: RobotID) {
+        recordTimer?.invalidate()
+        recordTimer = nil
+        recordingRobot = nil
+        recordBuffer = []
+        var snap = states[id] ?? RobotStateSnapshot()
+        snap.isRecording = false
+        snap.modeText = "Ready"
+        states[id] = snap
+        if !demoMode {
+            Task { await post(to: id, path: "record/cancel", body: [:]) }
+        }
+        showBanner("Recording discarded")
+    }
+
+    func playRecording(_ id: RobotID, recording: SavedRecording) {
+        stopPlayback()
+        var snap = states[id] ?? RobotStateSnapshot()
+        snap.isPlaying = true
+        snap.playProgress = 0
+        snap.modeText = "Playing: \(recording.name)"
+        states[id] = snap
+
+        if !demoMode {
+            Task {
+                await post(to: id, path: "play/start", body: [
+                    "name": recording.name,
+                    "speed": playbackSpeed,
+                    "loop": playbackLoop,
+                ])
+            }
+        }
+
+        var step = 0
+        let total = max(1, recording.frames.count)
+        let interval = max(0.04, 0.12 / playbackSpeed)
+        playTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if step >= total {
+                    if self.playbackLoop {
+                        step = 0
+                    } else {
+                        self.stopPlayback()
+                        return
+                    }
+                }
+                var s = self.states[id] ?? RobotStateSnapshot()
+                withAnimation(.linear(duration: interval)) {
+                    s.joints = recording.frames[step]
+                    s.playProgress = Double(step + 1) / Double(total)
+                }
+                self.states[id] = s
+                step += 1
+            }
+        }
+    }
+
+    func stopPlayback() {
+        playTimer?.invalidate()
+        playTimer = nil
+        for id in RobotID.allCases {
+            if states[id]?.isPlaying == true {
+                var snap = states[id] ?? RobotStateSnapshot()
+                snap.isPlaying = false
+                snap.playProgress = 0
+                snap.modeText = "Ready"
+                states[id] = snap
+                if !demoMode {
+                    Task { await post(to: id, path: "play/stop", body: [:]) }
+                }
+            }
+        }
+    }
+
+    func deleteRecording(_ id: RobotID, recording: SavedRecording) {
+        recordings[id]?.removeAll { $0.id == recording.id }
+    }
+
+    // MARK: - VLA
+
+    func toggleVLA(_ id: RobotID) {
+        var snap = states[id] ?? RobotStateSnapshot()
+        snap.isVLARunning.toggle()
+        if snap.isVLARunning {
+            let mode = vlaDryRun ? "Dry Run" : "LIVE"
+            snap.vlaStatus = "\(mode) · \(vlaBackend.title): \"\(vlaPrompt)\""
+            snap.modeText = "VLA (\(mode))"
+        } else {
+            snap.vlaStatus = "Idle"
+            snap.modeText = "Ready"
+        }
+        states[id] = snap
+
+        if !demoMode {
+            let path = snap.isVLARunning ? "vla/start" : "vla/stop"
+            Task {
+                await post(to: id, path: path, body: [
+                    "backend": vlaBackend.rawValue,
+                    "task": vlaPrompt,
+                    "dry_run": vlaDryRun,
+                ])
+            }
+        }
+        showBanner(snap.isVLARunning ? "VLA started (\(vlaDryRun ? "Dry Run" : "LIVE"))" : "VLA stopped")
     }
 
     func testConnection() async -> String {
@@ -338,10 +579,14 @@ final class RobotStore: ObservableObject {
     }
 
     private func showBanner(_ text: String) {
-        lastActionBanner = text
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+            lastActionBanner = text
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
             if self?.lastActionBanner == text {
-                self?.lastActionBanner = nil
+                withAnimation(.easeOut(duration: 0.25)) {
+                    self?.lastActionBanner = nil
+                }
             }
         }
     }
