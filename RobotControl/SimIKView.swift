@@ -247,7 +247,7 @@ struct NativeSimIKView: View {
                         }
                 )
             }
-            .frame(height: 290)
+            .frame(height: 390)
 
             // Wrist pitch slider
             VStack(alignment: .leading, spacing: 6) {

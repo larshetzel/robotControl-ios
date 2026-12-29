@@ -8,23 +8,59 @@ struct OverviewView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if store.demoMode {
-                        HStack(spacing: 10) {
-                            Image(systemName: "waveform.path.ecg")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundColor(AppTheme.warn)
-                            Text("Demo Mode active — all stations, IK, Record & VLA work offline. Configure your Mac IP in Settings for Wi-Fi control.")
-                                .font(.system(size: 11.5))
-                                .foregroundColor(AppTheme.textSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
+                        if let foundMac = store.discoveredMacs.first {
+                            HStack(spacing: 10) {
+                                Image(systemName: "laptopcomputer")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundColor(AppTheme.ok)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("\(foundMac.name) found")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundColor(.white)
+                                    Text("Tap to connect automatically over Wi-Fi")
+                                        .font(.system(size: 11))
+                                        .foregroundColor(AppTheme.textSecondary)
+                                }
+                                Spacer()
+                                Button("Connect") {
+                                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                    Task { await store.connect(to: foundMac) }
+                                }
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(.black)
+                                .padding(.horizontal, 12)
+                                .frame(height: 30)
+                                .background(Color.white)
+                                .clipShape(Capsule())
+                                .buttonStyle(PressScaleButtonStyle())
+                            }
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(AppTheme.surface)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(AppTheme.ok.opacity(0.45), lineWidth: 1)
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        } else {
+                            HStack(spacing: 10) {
+                                Image(systemName: "waveform.path.ecg")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(AppTheme.warn)
+                                Text("Offline Sim Mode — open robotControl on your Mac to connect automatically via Wi-Fi.")
+                                    .font(.system(size: 11.5))
+                                    .foregroundColor(AppTheme.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(AppTheme.surface)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(AppTheme.warn.opacity(0.28), lineWidth: 1)
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(AppTheme.surface)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(AppTheme.warn.opacity(0.28), lineWidth: 1)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
 
                     SectionLabel(title: "ROBOT STATIONS", trailing: "\(RobotID.allCases.count) READY")

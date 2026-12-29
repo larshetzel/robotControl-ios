@@ -53,7 +53,10 @@ final class RobotStore: ObservableObject {
     @Published var vlaDryRun: Bool = true
     @Published var vlaPrompt: String = "Stack all 3 cubes"
     @Published var lastActionBanner: String? = nil
+    @Published var discoveredMacs: [DiscoveredMac] = []
+    @Published var connectedMacName: String? = nil
 
+    let bonjour = BonjourDiscovery()
     private var pollTimer: Timer?
     private var jogTimer: Timer?
     private var recordTimer: Timer?
@@ -68,7 +71,31 @@ final class RobotStore: ObservableObject {
         config.timeoutIntervalForRequest = 1.5
         config.timeoutIntervalForResource = 2.0
         self.session = URLSession(configuration: config)
+        startBonjour()
         startPolling()
+    }
+
+    func startBonjour() {
+        bonjour.start { [weak self] mac in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.discoveredMacs = self.bonjour.discoveredMacs
+                // If user already disabled Demo Mode or previously connected, auto-attach silently
+                if !self.demoMode && self.connectedMacName == nil {
+                    await self.connect(to: mac)
+                }
+            }
+        }
+    }
+
+    func connect(to mac: DiscoveredMac) async {
+        macHost = mac.host
+        fairinoPort = mac.fairinoPort
+        lerobotPort = mac.lerobotPort
+        connectedMacName = mac.name
+        demoMode = false
+        await refreshAll()
+        showBanner("Connected to \(mac.name)")
     }
 
     var overallStatusText: String {

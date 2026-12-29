@@ -23,7 +23,11 @@
     <key>LSRequiresIPhoneOS</key>
     <true/>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>robotControl connects to your Mac robot control backends over the local Wi-Fi network.</string>
+    <string>robotControl automatically discovers and connects to your Mac over Wi-Fi.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_robotcontrol._tcp</string>
+    </array>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsLocalNetworking</key>
