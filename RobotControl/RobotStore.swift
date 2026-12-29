@@ -50,7 +50,7 @@ final class RobotStore: ObservableObject {
         .so101: .leader,
     ]
     @Published var vlaBackend: VLABackend = .roboticsPlugin
-    @Published var vlaDryRun: Bool = true
+    @Published var vlaDryRun: Bool = false
     @Published var vlaPrompt: String = "Stack all 3 cubes"
     @Published var lastActionBanner: String? = nil
     @Published var discoveredMacs: [DiscoveredMac] = []
@@ -61,6 +61,7 @@ final class RobotStore: ObservableObject {
     private var jogTimer: Timer?
     private var recordTimer: Timer?
     private var playTimer: Timer?
+    private var vlaTimer: Timer?
     private var activeJog: (robot: RobotID, jointIndex: Int, direction: Double)? = nil
     private var recordBuffer: [[Double]] = []
     private var recordingRobot: RobotID? = nil
@@ -220,6 +221,7 @@ final class RobotStore: ObservableObject {
     func stopAll() {
         stopJog()
         stopPlayback()
+        stopVLALocal()
         if demoMode {
             for id in RobotID.allCases {
                 var snap = states[id] ?? RobotStateSnapshot()
@@ -245,6 +247,7 @@ final class RobotStore: ObservableObject {
     func stopRobot(_ id: RobotID) {
         stopJog()
         stopPlayback()
+        stopVLALocal()
         var snap = states[id] ?? RobotStateSnapshot()
         snap.isTeleopRunning = false
         snap.isVLARunning = false
@@ -573,29 +576,204 @@ final class RobotStore: ObservableObject {
     // MARK: - VLA
 
     func toggleVLA(_ id: RobotID) {
-        var snap = states[id] ?? RobotStateSnapshot()
-        snap.isVLARunning.toggle()
-        if snap.isVLARunning {
-            let mode = vlaDryRun ? "Dry Run" : "LIVE"
-            snap.vlaStatus = "\(mode) · \(vlaBackend.title): \"\(vlaPrompt)\""
-            snap.modeText = "VLA (\(mode))"
-        } else {
-            snap.vlaStatus = "Idle"
+        let currentlyRunning = states[id]?.isVLARunning ?? false
+        if currentlyRunning {
+            stopVLALocal()
+            var snap = states[id] ?? RobotStateSnapshot()
+            snap.isVLARunning = false
+            snap.vlaStatus = "Stopped"
             snap.modeText = "Ready"
+            states[id] = snap
+            if !demoMode {
+                Task { await post(to: id, path: "vla/stop", body: [:]) }
+            }
+            showBanner("VLA stopped")
+            return
         }
-        states[id] = snap
+
+        let prompt = vlaPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "Stack all 3 cubes"
+            : vlaPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if !demoMode {
-            let path = snap.isVLARunning ? "vla/start" : "vla/stop"
+            var snap = states[id] ?? RobotStateSnapshot()
+            snap.isVLARunning = true
+            snap.vlaStatus = "Planning on Mac (\(vlaBackend.title))…"
+            snap.modeText = "VLA Planning"
+            states[id] = snap
+
             Task {
-                await post(to: id, path: path, body: [
+                let payload: [String: Any] = [
                     "backend": vlaBackend.rawValue,
-                    "task": vlaPrompt,
+                    "task": prompt,
                     "dry_run": vlaDryRun,
-                ])
+                    "speed": 36.0,
+                ]
+                let loadErr = await postWithError(to: id, path: "vla/load", body: payload)
+                if let loadErr {
+                    var s = states[id] ?? RobotStateSnapshot()
+                    s.isVLARunning = false
+                    s.vlaStatus = "Error: \(loadErr)"
+                    s.modeText = "Ready"
+                    states[id] = s
+                    showBanner("VLA load failed")
+                    return
+                }
+                let startErr = await postWithError(to: id, path: "vla/start", body: payload)
+                var s = states[id] ?? RobotStateSnapshot()
+                if let startErr {
+                    s.isVLARunning = false
+                    s.vlaStatus = "Error: \(startErr)"
+                    s.modeText = "Ready"
+                    showBanner("VLA start failed")
+                } else {
+                    s.isVLARunning = true
+                    s.vlaStatus = "Running on Mac: \"\(prompt)\""
+                    s.modeText = vlaDryRun ? "VLA (Dry Run)" : "VLA Running"
+                    showBanner("VLA running on Mac")
+                }
+                states[id] = s
+                await refreshAll()
+            }
+            return
+        }
+
+        // Offline / Demo Mode: real multi-step 3D VLA trajectory execution
+        startLocalVLA(id: id, prompt: prompt)
+    }
+
+    private func stopVLALocal() {
+        vlaTimer?.invalidate()
+        vlaTimer = nil
+    }
+
+    private func startLocalVLA(id: RobotID, prompt: String) {
+        stopJog()
+        stopPlayback()
+        stopVLALocal()
+
+        let plan = buildLocalVLAPlan(for: id, prompt: prompt)
+        var snap = states[id] ?? RobotStateSnapshot()
+        snap.isVLARunning = true
+        snap.modeText = vlaDryRun ? "VLA Dry Run" : "VLA Executing"
+        snap.vlaStatus = "Step 1/\(plan.count) · \(plan.first?.label ?? "Starting")"
+        states[id] = snap
+        showBanner(vlaDryRun ? "VLA Dry Run started" : "VLA executing in 3D Sim")
+
+        var phaseIdx = 0
+        var subStep = 0
+        let subStepsPerPhase = 24
+        var startJoints = snap.joints
+
+        vlaTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                guard phaseIdx < plan.count else {
+                    self.stopVLALocal()
+                    var doneSnap = self.states[id] ?? RobotStateSnapshot()
+                    doneSnap.isVLARunning = false
+                    doneSnap.modeText = "Ready"
+                    doneSnap.vlaStatus = "Completed ✓ (\(plan.count) steps · \"\(prompt)\")"
+                    self.states[id] = doneSnap
+                    self.showBanner("VLA task completed ✓")
+                    return
+                }
+
+                let phase = plan[phaseIdx]
+                let t = Double(subStep + 1) / Double(subStepsPerPhase)
+                // Smoothstep ease-in-out
+                let ease = t * t * (3.0 - 2.0 * t)
+
+                var s = self.states[id] ?? RobotStateSnapshot()
+                s.vlaStatus = "Step \(phaseIdx + 1)/\(plan.count) · \(phase.label)"
+                if !self.vlaDryRun {
+                    var nextQ = startJoints
+                    for j in 0..<min(startJoints.count, phase.target.count) {
+                        nextQ[j] = startJoints[j] + (phase.target[j] - startJoints[j]) * ease
+                    }
+                    s.joints = nextQ
+                    self.applyFK(to: &s, for: id)
+                }
+                self.states[id] = s
+
+                subStep += 1
+                if subStep >= subStepsPerPhase {
+                    startJoints = self.vlaDryRun ? startJoints : phase.target
+                    subStep = 0
+                    phaseIdx += 1
+                }
             }
         }
-        showBanner(snap.isVLARunning ? "VLA started (\(vlaDryRun ? "Dry Run" : "LIVE"))" : "VLA stopped")
+    }
+
+    private func buildLocalVLAPlan(for id: RobotID, prompt: String) -> [(label: String, target: [Double])] {
+        let lower = prompt.lowercased()
+        let home = states[id]?.homePose ?? [0, -25, 65, -40, 85, 0]
+
+        if lower.contains("wave") || lower.contains("wink") {
+            return [
+                ("Raise arm", [0, -10, 35, -25, 0, 40]),
+                ("Wave left", [-28, -8, 30, -20, 35, 55]),
+                ("Wave right", [28, -8, 30, -20, -35, 55]),
+                ("Wave left", [-24, -10, 35, -22, 30, 55]),
+                ("Return home", home),
+            ]
+        }
+
+        if lower.contains("inspect") || lower.contains("schau") {
+            return [
+                ("Approach workpiece", [0, -45, 78, -32, 0, 35]),
+                ("Orbit left", [-20, -42, 74, -30, 20, 35]),
+                ("Orbit right", [20, -42, 74, -30, -20, 35]),
+                ("Return home", home),
+            ]
+        }
+
+        let targetYaw: Double = lower.contains("red") || lower.contains("rot") ? -24
+            : (lower.contains("blue") || lower.contains("blau") ? 24 : 0)
+        let colorName = lower.contains("red") || lower.contains("rot") ? "red cube"
+            : (lower.contains("blue") || lower.contains("blau") ? "blue cube" : "green cube")
+
+        if lower.contains("stack") || lower.contains("stapel") {
+            return [
+                ("Hover over red cube", [-24, -38, 72, -34, 0, 65]),
+                ("Grasp red cube", [-24, -58, 92, -34, 0, -20]),
+                ("Lift red cube", [-24, -26, 58, -32, 0, -20]),
+                ("Move above blue cube", [24, -30, 62, -32, 0, -20]),
+                ("Place on stack & release", [24, -50, 82, -32, 0, 65]),
+                ("Return home", home),
+            ]
+        }
+
+        return [
+            ("Approach \(colorName)", [targetYaw, -38, 70, -32, 0, 65]),
+            ("Descend & grasp \(colorName)", [targetYaw, -58, 92, -34, 0, -20]),
+            ("Lift \(colorName)", [targetYaw, -24, 54, -30, 0, -20]),
+            ("Move to drop zone", [-targetYaw * 0.6, -34, 66, -32, 0, -20]),
+            ("Release \(colorName)", [-targetYaw * 0.6, -50, 82, -32, 0, 65]),
+            ("Return home", home),
+        ]
+    }
+
+    private func postWithError(to id: RobotID, path: String, body: [String: Any]) async -> String? {
+        guard let url = baseURL(for: id)?.appendingPathComponent(path) else { return "Invalid Mac URL" }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        do {
+            let (data, response) = try await session.data(for: request)
+            if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+                if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let err = json["error"] as? String {
+                    return err
+                }
+                return "HTTP \(http.statusCode)"
+            }
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
     }
 
     func autoDiscoverMac() async -> (found: Bool, message: String) {

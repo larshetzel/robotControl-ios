@@ -84,7 +84,7 @@ private struct SingleScreenWorkspace: View {
                 .padding(.bottom, 14)
         }
         .sheet(isPresented: $showToolsSheet) {
-            ToolsSheetView(robot: selectedRobot)
+            ToolsSheetView(robot: selectedRobot, onDismiss: { showToolsSheet = false })
                 .environmentObject(store)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
@@ -287,8 +287,9 @@ private struct FullScreenSimView: View {
 
 private struct ToolsSheetView: View {
     let robot: RobotID
+    let onDismiss: () -> Void
     @EnvironmentObject private var store: RobotStore
-    @State private var activeTool = 0
+    @State private var activeTool = 2
 
     private let titles = ["Teleop", "Record", "VLA", "IK", "Camera"]
 
@@ -347,7 +348,7 @@ private struct ToolsSheetView: View {
                     switch activeTool {
                     case 0: TeleopSectionView(robot: robot)
                     case 1: RecordReplaySectionView(robot: robot)
-                    case 2: VLASectionView(robot: robot)
+                    case 2: VLASectionView(robot: robot, onStarted: onDismiss)
                     case 3: NativeSimIKView(robot: robot)
                     default: CameraSectionView(robot: robot)
                     }

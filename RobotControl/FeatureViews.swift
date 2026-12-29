@@ -275,6 +275,7 @@ struct RecordReplaySectionView: View {
 
 struct VLASectionView: View {
     let robot: RobotID
+    var onStarted: (() -> Void)? = nil
     @EnvironmentObject private var store: RobotStore
 
     private let presets = [
@@ -356,7 +357,11 @@ struct VLASectionView: View {
 
                 Button {
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    let wasRunning = snapshot.isVLARunning
                     store.toggleVLA(robot)
+                    if !wasRunning {
+                        onStarted?()
+                    }
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: snapshot.isVLARunning ? "stop.fill" : "sparkles")

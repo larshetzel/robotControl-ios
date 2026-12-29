@@ -72,6 +72,23 @@ struct MuJoCoHeroSimView: View {
                 // Bottom-left subtle interaction hint + quick Home button
                 VStack {
                     Spacer()
+                    if snapshot.isVLARunning {
+                        HStack(spacing: 6) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(AppTheme.ok)
+                            Text(snapshot.vlaStatus)
+                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                .foregroundColor(.white)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(.ultraThinMaterial)
+                        .overlay(Capsule().stroke(AppTheme.ok.opacity(0.45), lineWidth: 1))
+                        .clipShape(Capsule())
+                        .padding(.horizontal, 12)
+                    }
                     HStack {
                         Text("Drag: orbit · Pinch: zoom")
                             .font(.system(size: 10, design: .monospaced))
