@@ -114,7 +114,13 @@ private struct SingleScreenWorkspace: View {
     // MARK: - Single Top Row
 
     private var topBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
+            Text("LARSHETZELLABS")
+                .font(.system(size: 12.5, weight: .heavy))
+                .tracking(0.55)
+                .foregroundColor(.white)
+                .lineLimit(1)
+
             // Robot Selector Dropdown Menu
             Menu {
                 ForEach(RobotID.allCases) { robot in
@@ -131,26 +137,26 @@ private struct SingleScreenWorkspace: View {
                     }
                 }
             } label: {
-                HStack(spacing: 7) {
+                HStack(spacing: 5) {
                     Circle()
                         .fill(snapshot.status.color)
-                        .frame(width: 7, height: 7)
+                        .frame(width: 6.5, height: 6.5)
                         .shadow(color: snapshot.status.color.opacity(0.7), radius: 3)
-                    Text(selectedRobot.name)
-                        .font(.system(size: 14.5, weight: .bold))
+                    Text(selectedRobot.shortName)
+                        .font(.system(size: 12.5, weight: .bold))
                         .foregroundColor(.white)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.system(size: 9, weight: .bold))
                         .foregroundColor(AppTheme.textSecondary)
                 }
-                .padding(.horizontal, 12)
-                .frame(height: 36)
+                .padding(.horizontal, 10)
+                .frame(height: 32)
                 .background(AppTheme.surface)
                 .overlay(Capsule().stroke(AppTheme.border, lineWidth: 1))
                 .clipShape(Capsule())
             }
 
-            Spacer()
+            Spacer(minLength: 4)
 
             // Mac / Bonjour status button (opens clean sheet)
             Button {
