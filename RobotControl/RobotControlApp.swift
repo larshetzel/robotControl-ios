@@ -270,7 +270,7 @@ private struct FullScreenSimView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
-                NativeSimIKView(robot: robot)
+                MuJoCoHeroSimView(robot: robot)
             }
             .padding(.horizontal, 14)
             .padding(.top, 2)
@@ -280,14 +280,14 @@ private struct FullScreenSimView: View {
     }
 }
 
-// MARK: - Clean Bottom Sheet for Tools (Teleop · Record · VLA · Camera · Mac 3D)
+// MARK: - Clean Bottom Sheet for Tools (Teleop · Record · VLA · IK · Camera)
 
 private struct ToolsSheetView: View {
     let robot: RobotID
     @EnvironmentObject private var store: RobotStore
     @State private var activeTool = 0
 
-    private let titles = ["Teleop", "Record", "VLA", "Camera", "Mac 3D"]
+    private let titles = ["Teleop", "Record", "VLA", "IK", "Camera"]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -345,10 +345,8 @@ private struct ToolsSheetView: View {
                     case 0: TeleopSectionView(robot: robot)
                     case 1: RecordReplaySectionView(robot: robot)
                     case 2: VLASectionView(robot: robot)
-                    case 3: CameraSectionView(robot: robot)
-                    default:
-                        MacWebSimView(robot: robot, path: "/show")
-                        MacWebSimView(robot: robot, path: "/kinematics")
+                    case 3: NativeSimIKView(robot: robot)
+                    default: CameraSectionView(robot: robot)
                     }
                 }
                 .padding(.horizontal, 16)

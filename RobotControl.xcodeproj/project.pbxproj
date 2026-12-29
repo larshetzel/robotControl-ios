@@ -18,6 +18,7 @@
 		A10000092D00000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000102D00000000000001 /* Assets.xcassets */; };
 		A10000102D00000000000001 /* FeatureViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000112D00000000000001 /* FeatureViews.swift */; };
 		A10000112D00000000000001 /* BonjourDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000122D00000000000001 /* BonjourDiscovery.swift */; };
+		A10000122D00000000000001 /* MuJoCoSim3DView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000132D00000000000001 /* MuJoCoSim3DView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -34,6 +35,7 @@
 		B10000102D00000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B10000112D00000000000001 /* FeatureViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeatureViews.swift; sourceTree = "<group>"; };
 		B10000122D00000000000001 /* BonjourDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BonjourDiscovery.swift; sourceTree = "<group>"; };
+		B10000132D00000000000001 /* MuJoCoSim3DView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MuJoCoSim3DView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -69,6 +71,7 @@
 				B10000092D00000000000001 /* SimIKView.swift */,
 				B10000112D00000000000001 /* FeatureViews.swift */,
 				B10000122D00000000000001 /* BonjourDiscovery.swift */,
+				B10000132D00000000000001 /* MuJoCoSim3DView.swift */,
 				B10000102D00000000000001 /* Assets.xcassets */,
 				B10000082D00000000000001 /* Info.plist */,
 			);
@@ -157,6 +160,7 @@
 				A10000082D00000000000001 /* SimIKView.swift in Sources */,
 				A10000102D00000000000001 /* FeatureViews.swift in Sources */,
 				A10000112D00000000000001 /* BonjourDiscovery.swift in Sources */,
+				A10000122D00000000000001 /* MuJoCoSim3DView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
