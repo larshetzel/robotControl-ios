@@ -229,17 +229,18 @@ struct RecordReplaySectionView: View {
                                 Spacer()
 
                                 Button {
-                                    if snapshot.isPlaying {
+                                    if snapshot.isPlaying && snapshot.playingRecordingID == rec.id {
                                         store.stopPlayback()
                                     } else {
                                         store.playRecording(robot, recording: rec)
                                     }
                                 } label: {
-                                    Image(systemName: snapshot.isPlaying ? "stop.fill" : "play.fill")
+                                    let isThisPlaying = snapshot.isPlaying && snapshot.playingRecordingID == rec.id
+                                    Image(systemName: isThisPlaying ? "stop.fill" : "play.fill")
                                         .font(.system(size: 12, weight: .bold))
-                                        .foregroundColor(snapshot.isPlaying ? .white : .black)
+                                        .foregroundColor(isThisPlaying ? .white : .black)
                                         .frame(width: 36, height: 34)
-                                        .background(snapshot.isPlaying ? AppTheme.danger : Color.white)
+                                        .background(isThisPlaying ? AppTheme.danger : Color.white)
                                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                 }
                                 .buttonStyle(PressScaleButtonStyle())

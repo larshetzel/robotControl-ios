@@ -330,6 +330,8 @@ final class RobotStore: ObservableObject {
         var snap = states[robot] ?? RobotStateSnapshot()
         snap.isJogging = true
         snap.modeText = "Jogging \(robot.jointLabels[jointIndex])"
+        // Save & update FK
+        applyFK(to: &snap, for: robot)
         states[robot] = snap
 
         if !demoMode {
@@ -465,6 +467,7 @@ final class RobotStore: ObservableObject {
         stopPlayback()
         var snap = states[id] ?? RobotStateSnapshot()
         snap.isPlaying = true
+        snap.playingRecordingID = recording.id
         snap.playProgress = 0
         snap.modeText = "Playing: \(recording.name)"
         states[id] = snap
@@ -496,6 +499,7 @@ final class RobotStore: ObservableObject {
                 var s = self.states[id] ?? RobotStateSnapshot()
                 withAnimation(.linear(duration: interval)) {
                     s.joints = recording.frames[step]
+                    self.applyFK(to: &s, for: id)
                     s.playProgress = Double(step + 1) / Double(total)
                 }
                 self.states[id] = s
@@ -511,6 +515,7 @@ final class RobotStore: ObservableObject {
             if states[id]?.isPlaying == true {
                 var snap = states[id] ?? RobotStateSnapshot()
                 snap.isPlaying = false
+                snap.playingRecordingID = nil
                 snap.playProgress = 0
                 snap.modeText = "Ready"
                 states[id] = snap
@@ -551,6 +556,62 @@ final class RobotStore: ObservableObject {
             }
         }
         showBanner(snap.isVLARunning ? "VLA started (\(vlaDryRun ? "Dry Run" : "LIVE"))" : "VLA stopped")
+    }
+
+    func autoDiscoverMac() async -> (found: Bool, message: String) {
+        let candidates = Array(NSOrderedSet(array: [
+            macHost.trimmingCharacters(in: .whitespacesAndNewlines),
+            "192.168.178.88",
+            "MacBook-Pro.local",
+            "127.0.0.1",
+        ].filter { !$0.isEmpty })) as? [String] ?? []
+
+        for host in candidates {
+            let fURL = URL(string: "http://\(host):\(fairinoPort)/state")
+            let lURL = URL(string: "http://\(host):\(lerobotPort)/state")
+            var fOk = false
+            var lOk = false
+
+            if let fURL, let (_, resp) = try? await session.data(from: fURL) {
+                fOk = (resp as? HTTPURLResponse)?.statusCode == 200
+            }
+            if let lURL, let (_, resp) = try? await session.data(from: lURL) {
+                lOk = (resp as? HTTPURLResponse)?.statusCode == 200
+            }
+
+            if fOk || lOk {
+                macHost = host
+                demoMode = false
+                await refreshAll()
+                return (true, "Connected to \(host) (:\(fairinoPort) \(fOk ? "OK" : "—"), :\(lerobotPort) \(lOk ? "OK" : "—"))")
+            }
+        }
+        return (false, "No Mac backend found on LAN. Open robotControl on Mac (with --host 0.0.0.0) or keep Demo Mode on.")
+    }
+
+    func updateFK(for id: RobotID) {
+        guard var snap = states[id] else { return }
+        applyFK(to: &snap, for: id)
+        states[id] = snap
+    }
+
+    private func applyFK(to snap: inout RobotStateSnapshot, for id: RobotID) {
+        guard snap.joints.count >= 3 else { return }
+        let (l1, l2): (Double, Double) = {
+            switch id {
+            case .fr3Dual: return (145, 130)
+            case .myCobot: return (125, 110)
+            case .so101: return (110, 100)
+            }
+        }()
+        let yaw = snap.joints[0] * .pi / 180
+        let q1 = snap.joints[1] * .pi / 180
+        let q2 = snap.joints[2] * .pi / 180
+        let r = l1 * cos(q1) + l2 * cos(q1 + q2)
+        let z = l1 * sin(q1) + l2 * sin(q1 + q2)
+        snap.tipXYZ = [r * cos(yaw), r * sin(yaw), max(0, z + 90)]
+        // Simple dexterity proxy based on |sin(q2)|
+        snap.dexterity = min(0.99, max(0.08, abs(sin(q2)) * 0.85 + 0.12))
     }
 
     func testConnection() async -> String {

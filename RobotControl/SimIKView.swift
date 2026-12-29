@@ -285,32 +285,17 @@ struct NativeSimIKView: View {
                 }
                 HStack(spacing: 8) {
                     Button("Preset: Front") {
-                        withAnimation(.easeInOut(duration: 0.25)) {
-                            targetX = l1 * 1.15
-                            targetY = l2 * 0.65
-                            wristPitchDeg = 0
-                        }
-                        applyIKToStore(q1Deg: q1Deg, q2Deg: q2Deg, q3Deg: q3Deg)
+                        applyPreset(x: l1 * 1.15, y: l2 * 0.65, pitch: 0)
                     }
                     .buttonStyle(CompactDarkButtonStyle())
 
                     Button("Preset: High") {
-                        withAnimation(.easeInOut(duration: 0.25)) {
-                            targetX = l1 * 0.45
-                            targetY = l1 + l2 * 0.62
-                            wristPitchDeg = 35
-                        }
-                        applyIKToStore(q1Deg: q1Deg, q2Deg: q2Deg, q3Deg: q3Deg)
+                        applyPreset(x: l1 * 0.45, y: l1 + l2 * 0.62, pitch: 35)
                     }
                     .buttonStyle(CompactDarkButtonStyle())
 
                     Button("Preset: Low") {
-                        withAnimation(.easeInOut(duration: 0.25)) {
-                            targetX = l1 * 1.25
-                            targetY = 10
-                            wristPitchDeg = -45
-                        }
-                        applyIKToStore(q1Deg: q1Deg, q2Deg: q2Deg, q3Deg: q3Deg)
+                        applyPreset(x: l1 * 1.25, y: 10, pitch: -45)
                     }
                     .buttonStyle(CompactDarkButtonStyle())
                 }
@@ -324,6 +309,19 @@ struct NativeSimIKView: View {
         }
     }
 
+    private func applyPreset(x: Double, y: Double, pitch: Double) {
+        let solved = solveIK(tx: x, ty: y)
+        let nextQ1 = solved.theta1 * 180 / .pi
+        let nextQ2 = solved.theta2 * 180 / .pi
+        let nextQ3 = pitch - (nextQ1 + nextQ2)
+        withAnimation(.spring(response: 0.30, dampingFraction: 0.8)) {
+            targetX = x
+            targetY = y
+            wristPitchDeg = pitch
+        }
+        applyIKToStore(q1Deg: nextQ1, q2Deg: nextQ2, q3Deg: nextQ3)
+    }
+
     private func applyIKToStore(q1Deg: Double, q2Deg: Double, q3Deg: Double) {
         guard var snap = store.states[robot] else { return }
         if snap.joints.count >= 4 {
@@ -332,6 +330,7 @@ struct NativeSimIKView: View {
             snap.joints[3] = q3Deg
             snap.modeText = "IK Solve"
             store.states[robot] = snap
+            store.updateFK(for: robot)
         }
     }
 }
@@ -380,29 +379,70 @@ struct MacWebSimView: View {
     let robot: RobotID
     let path: String
     @EnvironmentObject private var store: RobotStore
+    @State private var isScanning = false
+    @State private var scanMessage: String? = nil
+
+    private var isReachable: Bool {
+        !store.demoMode && store.states[robot]?.status == .connected
+    }
 
     var body: some View {
-        if store.demoMode {
-            VStack(spacing: 12) {
-                Image(systemName: "desktopcomputer")
-                    .font(.system(size: 28))
-                    .foregroundColor(AppTheme.textSecondary)
-                Text("Live Mac \(path == "/kinematics" ? "IK Explainer" : "3D Sim")")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.white)
-                Text("Currently in Demo Mode — use the interactive native IK simulator above, or turn off Demo Mode in Settings and enter your Mac's LAN IP to stream the full 3D WebGL view.")
-                    .font(.system(size: 12))
-                    .foregroundColor(AppTheme.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 12)
+        if !isReachable {
+            CardContainer {
+                VStack(spacing: 12) {
+                    Image(systemName: "desktopcomputer")
+                        .font(.system(size: 26))
+                        .foregroundColor(AppTheme.textSecondary)
+                    Text("Live Mac \(path == "/kinematics" ? "IK Explainer" : "3D Sim")")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.white)
+                    Text(store.demoMode
+                         ? "Demo Mode is active. Tap below to automatically find your Mac on Wi-Fi, or keep using the offline Sim & IK tab."
+                         : "Mac backend (\(store.macHost)) is currently unreachable. Make sure robotControl is open on your Mac.")
+                        .font(.system(size: 12))
+                        .foregroundColor(AppTheme.textSecondary)
+                        .multilineTextAlignment(.center)
+
+                    Button {
+                        isScanning = true
+                        scanMessage = nil
+                        Task {
+                            let res = await store.autoDiscoverMac()
+                            scanMessage = res.message
+                            isScanning = false
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if isScanning {
+                                ProgressView()
+                                    .tint(.black)
+                                    .scaleEffect(0.8)
+                            } else {
+                                Image(systemName: "wifi")
+                                    .font(.system(size: 12, weight: .bold))
+                            }
+                            Text(isScanning ? "Searching Mac…" : "Find & Connect Mac")
+                                .font(.system(size: 13, weight: .bold))
+                        }
+                        .foregroundColor(.black)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .background(Color.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    }
+                    .buttonStyle(PressScaleButtonStyle())
+                    .disabled(isScanning)
+
+                    if let scanMessage {
+                        Text(scanMessage)
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundColor(AppTheme.textSecondary)
+                            .multilineTextAlignment(.center)
+                    }
+                }
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
             }
-            .padding(24)
-            .frame(maxWidth: .infinity)
-            .background(AppTheme.surface)
-            .overlay(
-                RoundedRectangle(cornerRadius: 6)
-                    .stroke(AppTheme.border, lineWidth: 1)
-            )
         } else {
             let port = (robot == .so101) ? store.lerobotPort : store.fairinoPort
             let urlString = "http://\(store.macHost.trimmingCharacters(in: .whitespacesAndNewlines)):\(port)\(path)"

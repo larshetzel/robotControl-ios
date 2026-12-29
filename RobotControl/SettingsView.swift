@@ -82,8 +82,8 @@ struct SettingsView: View {
                     Button {
                         isTesting = true
                         Task {
-                            let res = await store.testConnection()
-                            testResult = res
+                            let res = await store.autoDiscoverMac()
+                            testResult = res.message
                             isTesting = false
                         }
                     } label: {
@@ -92,17 +92,42 @@ struct SettingsView: View {
                                 ProgressView()
                                     .tint(.black)
                                     .scaleEffect(0.8)
+                            } else {
+                                Image(systemName: "wifi")
+                                    .font(.system(size: 12, weight: .bold))
                             }
-                            Text(isTesting ? "Testing…" : "Test Connection")
-                                .font(.system(size: 13, weight: .semibold))
+                            Text(isTesting ? "Searching Mac…" : "Auto-Find & Connect Mac")
+                                .font(.system(size: 13, weight: .bold))
                         }
                         .foregroundColor(.black)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 38)
+                        .frame(height: 40)
                         .background(Color.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressScaleButtonStyle())
+                    .disabled(isTesting)
+
+                    Button {
+                        isTesting = true
+                        Task {
+                            let res = await store.testConnection()
+                            testResult = res
+                            isTesting = false
+                        }
+                    } label: {
+                        Text("Test Current IP")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 36)
+                            .background(AppTheme.surfaceElevated)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .stroke(AppTheme.border, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(PressScaleButtonStyle())
                     .disabled(isTesting)
 
                     if !testResult.isEmpty {

@@ -148,6 +148,9 @@ struct RobotDetailView: View {
         } message: {
             Text("Support the arm physically before disabling holding torque. It may move under its own weight.")
         }
+        .onChange(of: selectedSection) { _, _ in
+            store.stopJog()
+        }
         .onDisappear {
             store.stopJog()
         }

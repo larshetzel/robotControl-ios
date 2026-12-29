@@ -175,6 +175,7 @@ struct RobotStateSnapshot {
     var isTeleopRunning: Bool = false
     var isRecording: Bool = false
     var isPlaying: Bool = false
+    var playingRecordingID: String? = nil
     var playProgress: Double = 0
     var isVLARunning: Bool = false
     var vlaStatus: String = "Idle"
