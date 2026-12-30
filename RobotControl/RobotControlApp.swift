@@ -31,6 +31,7 @@ private enum DockMode: String, CaseIterable, Identifiable {
 
 private struct SingleScreenWorkspace: View {
     @EnvironmentObject private var store: RobotStore
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedRobot: RobotID = .fr3Dual
     @State private var dockMode: DockMode = .sim
     @State private var showToolsSheet = false
@@ -112,6 +113,12 @@ private struct SingleScreenWorkspace: View {
             store.selectRobotOnMac(newRobot)
         }
         .onChange(of: dockMode) { _, _ in store.stopJog() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                store.startBonjour()
+                Task { await store.refreshAll() }
+            }
+        }
     }
 
     // MARK: - Single Top Row

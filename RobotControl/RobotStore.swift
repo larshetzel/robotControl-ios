@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import SwiftUI
 
 @MainActor
@@ -57,6 +58,8 @@ final class RobotStore: ObservableObject {
     @Published var connectedMacName: String? = nil
 
     let bonjour = BonjourDiscovery()
+    private var pathMonitor: NWPathMonitor?
+    private var lastNetworkKey = ""
     private var pollTimer: Timer?
     private var jogTimer: Timer?
     private var recordTimer: Timer?
@@ -73,7 +76,25 @@ final class RobotStore: ObservableObject {
         config.timeoutIntervalForResource = 2.0
         self.session = URLSession(configuration: config)
         startBonjour()
+        startNetworkMonitor()
         startPolling()
+    }
+
+    private func startNetworkMonitor() {
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let key = "\(path.status)-\(path.availableInterfaces.map(\.name).joined(separator: ","))"
+            Task { @MainActor [weak self] in
+                guard let self, key != self.lastNetworkKey else { return }
+                self.lastNetworkKey = key
+                if path.status == .satisfied {
+                    self.startBonjour()
+                    await self.refreshAll()
+                }
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "com.larshetzellabs.robotcontrol.ios.net"))
+        pathMonitor = monitor
     }
 
     func startBonjour() {
@@ -81,8 +102,9 @@ final class RobotStore: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.discoveredMacs = self.bonjour.discoveredMacs
-                // If user already disabled Demo Mode or previously connected, auto-attach silently
-                if !self.demoMode && self.connectedMacName == nil {
+                // Automatically switch to the Mac's new IP whenever Wi-Fi changed or backend was unreachable
+                let isCurrentlyOffline = RobotID.allCases.allSatisfy { self.states[$0]?.status != .connected }
+                if !self.demoMode && (self.macHost != mac.host || isCurrentlyOffline) {
                     await self.connect(to: mac)
                 }
             }
